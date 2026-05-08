@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Hashtag Trends — Count-Min Sketch · Sentiment140</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Space+Grotesk:wght@300;400;600;700&display=swap');
+
+  :root {
+    --bg: #030712; --surface: #0d1117; --surface2: #161b22; --border: #21262d;
+    --accent: #00d4ff; --accent2: #ff6b35; --accent3: #39d353; --accent4: #a371f7;
+    --text: #e6edf3; --muted: #7d8590;
+    --mono: 'JetBrains Mono', monospace; --sans: 'Space Grotesk', sans-serif;
+  }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:var(--bg); color:var(--text); font-family:var(--sans); min-height:100vh; overflow-x:hidden; }
+  body::before {
+    content:''; position:fixed; inset:0; pointer-events:none; z-index:0;
+    background-image: linear-gradient(rgba(0,212,255,.03)1px,transparent 1px),
+                      linear-gradient(90deg,rgba(0,212,255,.03)1px,transparent 1px);
+    background-size:40px 40px;
+  }
+
+  header {
+    position:relative; z-index:10; border-bottom:1px solid var(--border);
+    background:rgba(13,17,23,.92); backdrop-filter:blur(12px);
+    padding:0 2rem; display:flex; align-items:center; justify-content:space-between; height:64px;
+  }
+  .logo { display:flex; align-items:center; gap:.75rem; font-family:var(--mono); font-weight:700; font-size:.95rem; }
+  .logo-icon { width:32px; height:32px; border-radius:8px; background:linear-gradient(135deg,var(--accent),var(--accent4)); display:grid; place-items:center; font-size:16px; }
+  .logo span { color:var(--muted); font-weight:400; }
+  .header-meta { display:flex; align-items:center; gap:1rem; font-family:var(--mono); font-size:.72rem; color:var(--muted); }
+  .badge { padding:.22rem .55rem; border-radius:9999px; font-size:.68rem; font-weight:700; letter-spacing:.05em; }
+  .badge-blue   { background:rgba(0,212,255,.12);   color:var(--accent);  border:1px solid rgba(0,212,255,.25); }
+  .badge-green  { background:rgba(57,211,83,.12);   color:var(--accent3); border:1px solid rgba(57,211,83,.25); }
+  .badge-purple { background:rgba(163,113,247,.12); color:var(--accent4); border:1px solid rgba(163,113,247,.25); }
+  .badge-orange { background:rgba(255,107,53,.12);  color:var(--accent2); border:1px solid rgba(255,107,53,.25); }
+
+  main { position:relative; z-index:1; max-width:1440px; margin:0 auto; padding:1.5rem 2rem;
+    display:grid; grid-template-columns:300px 1fr; gap:1.5rem; }
+
+  .card { background:var(--surface); border:1px solid var(--border); border-radius:12px; overflow:hidden; }
+  .card-header { padding:.9rem 1.2rem; border-bottom:1px solid var(--border);
+    display:flex; align-items:center; justify-content:space-between; }
+  .card-title { font-family:var(--mono); font-size:.75rem; font-weight:700; color:var(--muted);
+    text-transform:uppercase; letter-spacing:.08em; display:flex; align-items:center; gap:.4rem; }
+  .card-body { padding:1.2rem; }
+
+  .sidebar { grid-column:1; display:flex; flex-direction:column; gap:1.5rem; }
+  .content  { grid-column:2; display:flex; flex-direction:column; gap:1.5rem; }
+
+  /* Config rows */
+  .config-row { display:flex; justify-content:space-between; align-items:center;
+    padding:.45rem 0; border-bottom:1px solid var(--border); font-size:.78rem; }
+  .config-row:last-child { border-bottom:none; }
+  .config-label { color:var(--muted); font-family:var(--mono); }
+  .config-value { font-family:var(--mono); font-weight:600; color:var(--accent); }
+
+  /* Memory bar */
+  .mem-wrap { margin-top:.75rem; background:var(--surface2); border-radius:6px; overflow:hidden; height:6px; }
+  .mem-bar  { height:100%; background:linear-gradient(90deg,var(--accent3),var(--accent)); border-radius:6px; transition:width .5s; width:0%; }
+  .mem-labels { display:flex; justify-content:space-between; font-size:.68rem; color:var(--muted); margin-top:.35rem; }
+
+  /* Dataset info box */
+  .dataset-info { background:rgba(0,212,255,.04); border:1px solid rgba(0,212,255,.15);
+    border-radius:8px; padding:.75rem 1rem; font-size:.78rem; }
+  .dataset-info .row { display:flex; justify-content:space-between; padding:.2rem 0; }
+  .dataset-info .label { color:var(--muted); font-family:var(--mono); }
+  .dataset-info .val   { font-family:var(--mono); color:var(--text); font-weight:600; }
+
+  /* Theory boxes */
+  .theory-grid { display:grid; grid-template-columns:1fr 1fr; gap:.75rem; }
+  .theory-box  { background:var(--surface2); border-radius:8px; padding:.75rem; border-left:3px solid var(--accent4); }
+  .theory-box.green  { border-left-color:var(--accent3); }
+  .theory-box.orange { border-left-color:var(--accent2); }
+  .theory-box h4     { font-size:.68rem; color:var(--muted); text-transform:uppercase; letter-spacing:.08em; margin-bottom:.4rem; }
+  .theory-box .formula { font-family:var(--mono); font-size:.78rem; color:var(--text); line-height:1.6; }
+  .theory-box .hl    { color:var(--accent); font-weight:700; }
+
+  /* Run button */
+  #runBtn { width:100%; padding:.85rem;
+    background:linear-gradient(135deg,var(--accent),var(--accent4));
+    border:none; border-radius:8px; font-family:var(--mono); font-weight:700;
+    font-size:.88rem; color:#000; cursor:pointer; transition:all .2s; }
+  #runBtn:hover:not(:disabled) { transform:translateY(-1px); box-shadow:0 8px 30px rgba(0,212,255,.3); }
+  #runBtn:disabled { opacity:.5; cursor:not-allowed; }
+
+  .progress-wrap { background:var(--surface2); border-radius:6px; height:5px; overflow:hidden; margin-top:.9rem; }
+  .progress-bar  { height:100%; border-radius:6px; background:linear-gradient(90deg,var(--accent),var(--accent4)); transition:width .3s; width:0%; }
+  .progress-text { font-family:var(--mono); font-size:.72rem; color:var(--muted); margin-top:.45rem; text-align:center; }
+
+  .status-dot { width:7px; height:7px; border-radius:50%; background:var(--muted); display:inline-block; margin-right:.35rem; }
+  .status-dot.running { background:var(--accent); animation:pulse 1s infinite; }
+  .status-dot.done    { background:var(--accent3); }
+  .status-dot.error   { background:#f85149; }
+  @keyframes pulse { 0%,100%{box-shadow:0 0 0 0 rgba(0,212,255,.5)} 50%{box-shadow:0 0 0 4px rgba(0,212,255,0)} }
+
+  /* Log */
+  .log-container { background:var(--surface2); border-radius:8px; padding:.75rem;
+    max-height:180px; overflow-y:auto; font-family:var(--mono); font-size:.72rem; }
+  .log-entry { padding:.18rem 0; color:var(--muted); border-bottom:1px solid rgba(255,255,255,.03); animation:fadeIn .3s; }
+  .log-entry:last-child { border-bottom:none; }
+  .log-entry .ts { color:var(--accent4); margin-right:.4rem; }
+  .log-entry .ok { color:var(--accent3); }
+  .log-entry .val { color:var(--accent); }
+  @keyframes fadeIn { from{opacity:0;transform:translateY(-3px)} to{opacity:1;transform:none} }
+
+  /* Tables */
+  .top-table { width:100%; border-collapse:collapse; font-family:var(--mono); font-size:.78rem; }
+  .top-table th { text-align:left; padding:.55rem .8rem; background:var(--surface2);
+    color:var(--muted); text-transform:uppercase; letter-spacing:.06em; font-size:.68rem; }
+  .top-table td { padding:.65rem .8rem; border-bottom:1px solid var(--border); }
+  .top-table tr:last-child td { border-bottom:none; }
+  .top-table tr:hover td { background:rgba(255,255,255,.015); }
+
+  .rank-badge { display:inline-flex; align-items:center; justify-content:center;
+    width:22px; height:22px; border-radius:5px; font-weight:700; font-size:.72rem; }
+  .rank-1 { background:rgba(255,215,0,.2); color:gold; }
+  .rank-2 { background:rgba(192,192,192,.2); color:silver; }
+  .rank-3 { background:rgba(205,127,50,.2); color:#cd7f32; }
+  .rank-other { background:var(--surface2); color:var(--muted); }
+
+  .hashtag-tag   { color:var(--accent); font-weight:600; }
+  .count-exact   { color:var(--accent3); }
+  .count-approx  { color:var(--accent2); }
+  .err-low  { color:var(--accent3); }
+  .err-med  { color:#ffa500; }
+  .err-high { color:#f85149; }
+
+  .mini-bar { display:inline-block; height:5px; border-radius:3px; vertical-align:middle; margin-left:.35rem; }
+
+  .chart-area { background:var(--surface2); border-radius:8px; padding:1.1rem; }
+
+  .empty-state { text-align:center; padding:2.5rem 1rem; color:var(--muted); }
+  .empty-state .icon { font-size:2.2rem; margin-bottom:.6rem; }
+  .empty-state p { font-size:.82rem; line-height:1.6; }
+
+  ::-webkit-scrollbar { width:5px; height:5px; }
+  ::-webkit-scrollbar-track { background:var(--surface2); }
+  ::-webkit-scrollbar-thumb { background:var(--border); border-radius:3px; }
+
+  /* Live stats strip */
+  .live-strip {
+    display:grid; grid-template-columns:repeat(4,1fr); gap:.75rem;
+    background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:1rem;
+  }
+  .live-stat { text-align:center; }
+  .live-stat .num { font-family:var(--mono); font-size:1.4rem; font-weight:700; color:var(--accent); }
+  .live-stat .lbl { font-family:var(--mono); font-size:.68rem; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; margin-top:.2rem; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-icon">📊</div>
+    Hashtag<span>&nbsp;Trends</span>
+  </div>
+  <div class="header-meta">
+    <span class="badge badge-orange">Sentiment140</span>
+    <span class="badge badge-blue">Count-Min Sketch</span>
+    <span class="badge badge-purple">ε=0.5% · δ=1%</span>
+    <span class="badge badge-green">Memory ≤ 1MB</span>
+  </div>
+</header>
+
+<main>
+  <!-- ────── SIDEBAR ────── -->
+  <aside class="sidebar">
+
+    <!-- Dataset info -->
+    <div class="card">
+      <div class="card-header"><span class="card-title">📁 Dataset — Sentiment140</span></div>
+      <div class="card-body" style="padding:.9rem 1.2rem">
+        <div class="dataset-info">
+          <div class="row"><span class="label">Rows</span><span class="val">1,600,000</span></div>
+          <div class="row"><span class="label">Hashtag occ.</span><span class="val">~44,067</span></div>
+          <div class="row"><span class="label">Unique tags</span><span class="val">~12,091</span></div>
+          <div class="row"><span class="label">Density</span><span class="val">~2.75%</span></div>
+          <div class="row"><span class="label">Encoding</span><span class="val">latin-1</span></div>
+          <div class="row"><span class="label">Format</span><span class="val">sent,id,date,q,user,text</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- CMS Config -->
+    <div class="card">
+      <div class="card-header"><span class="card-title">⚙️ CMS Config</span></div>
+      <div class="card-body">
+        <div class="config-row"><span class="config-label">Width (w)</span><span class="config-value" id="cfgW">—</span></div>
+        <div class="config-row"><span class="config-label">Depth (d)</span><span class="config-value" id="cfgD">—</span></div>
+        <div class="config-row"><span class="config-label">ε (epsilon)</span><span class="config-value">0.005</span></div>
+        <div class="config-row"><span class="config-label">δ (delta)</span><span class="config-value">0.01</span></div>
+        <div class="config-row"><span class="config-label">CMS Memory</span><span class="config-value" id="cfgMem">10.63 KB</span></div>
+        <div class="config-row"><span class="config-label">Exact Map</span><span class="config-value" id="cfgExact" style="color:var(--accent2)">—</span></div>
+        <div class="config-row"><span class="config-label">Saving</span><span class="config-value" id="cfgSave" style="color:var(--accent3)">—</span></div>
+        <div class="mem-wrap"><div class="mem-bar" id="memBar"></div></div>
+        <div class="mem-labels"><span id="memUsed">10.63 KB</span><span>1024 KB (limit)</span></div>
+      </div>
+    </div>
+
+    <!-- Control -->
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">▶ Stream Control</span>
+        <span><span class="status-dot" id="statusDot"></span><span id="statusText" style="font-size:.72rem;font-family:var(--mono);color:var(--muted)">idle</span></span>
+      </div>
+      <div class="card-body">
+        <button id="runBtn" onclick="runAnalysis()">⚡ Run Stream Analysis</button>
+        <div class="progress-wrap"><div class="progress-bar" id="progressBar"></div></div>
+        <div class="progress-text" id="progressText">0 / 1,600,000 rows</div>
+      </div>
+    </div>
+
+    <!-- Theory -->
+    <div class="card">
+      <div class="card-header"><span class="card-title">📐 Lý Thuyết</span></div>
+      <div class="card-body">
+        <div class="theory-grid">
+          <div class="theory-box"><h4>Width w</h4><div class="formula">w=<span class="hl">⌈e/ε⌉</span><br>=544 cols</div></div>
+          <div class="theory-box green"><h4>Depth d</h4><div class="formula">d=<span class="hl">⌈ln(1/δ)⌉</span><br>=5 rows</div></div>
+          <div class="theory-box orange" style="grid-column:1/-1">
+            <h4>Đảm bảo sai số</h4>
+            <div class="formula">P(err > <span class="hl">ε·N</span>) ≤ <span class="hl">δ</span><br>Overcount only, never undercount</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Log -->
+    <div class="card">
+      <div class="card-header"><span class="card-title">📡 Stream Log</span></div>
+      <div class="card-body" style="padding:.6rem">
+        <div class="log-container" id="logContainer">
+          <div class="log-entry"><span class="ts">[sys]</span>Chờ khởi động stream...</div>
+        </div>
+      </div>
+    </div>
+
+  </aside>
+
+  <!-- ────── CONTENT ────── -->
+  <div class="content">
+
+    <!-- Live stats -->
+    <div class="live-strip">
+      <div class="live-stat"><div class="num" id="statRows">0</div><div class="lbl">Rows Processed</div></div>
+      <div class="live-stat"><div class="num" id="statTags">0</div><div class="lbl">Hashtag Occurrences</div></div>
+      <div class="live-stat"><div class="num" id="statUnique">0</div><div class="lbl">Unique Hashtags</div></div>
+      <div class="live-stat"><div class="num" id="statErr" style="color:var(--accent2)">—</div><div class="lbl">Avg Rel Error</div></div>
+    </div>
+
+    <!-- Top-K -->
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">🏆 Top-5 Heavy Hitters — Exact vs CMS Approximate</span>
+        <span id="processedBadge" class="badge badge-blue" style="display:none"></span>
+      </div>
+      <div class="card-body" style="padding:0">
+        <div id="topKArea">
+          <div class="empty-state"><div class="icon">⏳</div><p>Chạy phân tích để xem Top-K Heavy Hitters từ dataset thực</p></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Error chart -->
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">📉 Error Margin theo Volume (rows scanned)</span>
+        <span style="font-size:.7rem;color:var(--muted);font-family:var(--mono)">actual avg % · vs theoretical bound</span>
+      </div>
+      <div class="card-body">
+        <div class="chart-area" id="errorChartArea">
+          <div class="empty-state" style="padding:1.5rem"><div class="icon">📈</div><p>Biểu đồ sai số cập nhật real-time theo từng checkpoint</p></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Checkpoint table -->
+    <div class="card">
+      <div class="card-header"><span class="card-title">🔬 Checkpoint Analysis — Chi tiết từng mốc</span></div>
+      <div class="card-body" style="padding:0">
+        <div id="checkpointArea">
+          <div class="empty-state" style="padding:1.5rem"><p style="font-size:.8rem">Bảng chi tiết sẽ xuất hiện khi stream chạy</p></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Memory chart -->
+    <div class="card">
+      <div class="card-header"><span class="card-title">💾 So sánh Bộ nhớ — CMS (cố định) vs HashMap (tuyến tính)</span></div>
+      <div class="card-body">
+        <div id="memoryChartArea">
+          <div class="empty-state" style="padding:1.5rem"><p style="font-size:.8rem">CMS dùng bộ nhớ cố định bất kể số lượng unique hashtags</p></div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</main>
+
+<script>
+let checkpoints=[], evtSource=null, isRunning=false;
+
+// ── SSE ──
+function connectSSE() {
+  evtSource = new EventSource('/api/events');
+  evtSource.addEventListener('checkpoint', e => {
+    const cp = JSON.parse(e.data);
+    checkpoints.push(cp);
+    updateLiveStats(cp);
+    updateTopK(cp);
+    renderErrorChart();
+    renderCheckpointTable();
+    renderMemoryChart();
+    updateProgress(cp.rowsProcessed, 1_600_000);
+    addLog(`✓ ${cp.rowsProcessed.toLocaleString()}`, `tags=${cp.hashtagsTotal.toLocaleString()} unique=${cp.uniqueHashtags} err=${cp.avgRelError.toFixed(3)}%`);
+  });
+  evtSource.addEventListener('done', e => {
+    const r = JSON.parse(e.data);
+    setStatus('done');
+    document.getElementById('runBtn').disabled = false;
+    document.getElementById('runBtn').textContent = '⚡ Run Again';
+    isRunning = false;
+    updateProgress(r.totalRowsProcessed, r.totalRowsProcessed);
+    addLog('✅ DONE', `${r.totalRowsProcessed.toLocaleString()} rows · ${r.totalHashtagOccurrences.toLocaleString()} hashtags`);
+    if (r.cmsConfig) updateCMSConfig(r.cmsConfig, r.exactMemoryKB);
+  });
+  evtSource.addEventListener('error', e => {
+    try { const d=JSON.parse(e.data); addLog('❌',''+d.message); } catch{}
+    setStatus('error'); isRunning=false;
+    document.getElementById('runBtn').disabled=false;
+    document.getElementById('runBtn').textContent='⚡ Run Stream Analysis';
+  });
+  evtSource.addEventListener('status', e => {
+    const d=JSON.parse(e.data); setStatus(d.status);
+  });
+}
+connectSSE();
+
+async function runAnalysis() {
+  if(isRunning) return;
+  isRunning=true; checkpoints=[];
+  document.getElementById('runBtn').disabled=true;
+  document.getElementById('runBtn').textContent='⏳ Streaming 1.6M rows...';
+  setStatus('running'); clearCharts();
+  addLog('▶ START','Stream Sentiment140 — 1,600,000 tweets');
+  try {
+    const r=await fetch('/api/run',{method:'POST'});
+    const d=await r.json();
+    if(!r.ok){ alert('Lỗi: '+d.error); isRunning=false; setStatus('idle'); document.getElementById('runBtn').disabled=false; document.getElementById('runBtn').textContent='⚡ Run Stream Analysis'; }
+  } catch(err){ alert('Server error: '+err.message); isRunning=false; setStatus('error'); }
+}
+
+function setStatus(s) {
+  document.getElementById('statusDot').className='status-dot '+s;
+  document.getElementById('statusText').textContent=s;
+}
+function updateProgress(done,total) {
+  const pct=Math.min(100,(done/total)*100);
+  document.getElementById('progressBar').style.width=pct+'%';
+  document.getElementById('progressText').textContent=done.toLocaleString()+' / '+total.toLocaleString()+' rows';
+}
+function updateCMSConfig(cfg, exactKB) {
+  document.getElementById('cfgW').textContent=(cfg.width||'—').toLocaleString();
+  document.getElementById('cfgD').textContent=cfg.depth||'—';
+  const kb=cfg.memoryStats?.kb||'10.63';
+  document.getElementById('cfgMem').textContent=kb+' KB';
+  document.getElementById('memUsed').textContent=kb+' KB';
+  document.getElementById('memBar').style.width=Math.min(100,(parseFloat(kb)/1024)*100)+'%';
+  if(exactKB) {
+    document.getElementById('cfgExact').textContent=exactKB.toLocaleString()+' KB';
+    const saving=exactKB>0 ? Math.round(exactKB/parseFloat(kb))+'×' : '—';
+    document.getElementById('cfgSave').textContent=saving+' less';
+  }
+}
+function updateLiveStats(cp) {
+  document.getElementById('statRows').textContent=cp.rowsProcessed.toLocaleString();
+  document.getElementById('statTags').textContent=cp.hashtagsTotal.toLocaleString();
+  document.getElementById('statUnique').textContent=cp.uniqueHashtags.toLocaleString();
+  document.getElementById('statErr').textContent=cp.avgRelError.toFixed(2)+'%';
+}
+function addLog(tag,msg) {
+  const c=document.getElementById('logContainer');
+  const t=new Date().toLocaleTimeString('vi-VN');
+  const el=document.createElement('div'); el.className='log-entry';
+  el.innerHTML=`<span class="ts">[${t}]</span><span class="ok">${tag}</span> <span class="val">${msg}</span>`;
+  c.appendChild(el); c.scrollTop=c.scrollHeight;
+}
+function clearCharts() {
+  ['topKArea','errorChartArea','checkpointArea','memoryChartArea'].forEach(id=>{
+    document.getElementById(id).innerHTML='<div class="empty-state"><p style="font-size:.8rem">Processing...</p></div>';
+  });
+  document.getElementById('processedBadge').style.display='none';
+  ['statRows','statTags','statUnique'].forEach(id=>document.getElementById(id).textContent='0');
+  document.getElementById('statErr').textContent='—';
+}
+
+// ── Top-K Table ──
+function updateTopK(cp) {
+  document.getElementById('processedBadge').style.display='';
+  document.getElementById('processedBadge').textContent=cp.rowsProcessed.toLocaleString()+' rows scanned';
+  updateCMSConfig({width:544,depth:5,memoryStats:{kb:cp.cmsMemoryKB}},cp.exactMemoryKB);
+
+  const maxE=cp.exactTop[0]?.exactCount||1;
+  const rows=cp.errorAnalysis.map((e,i)=>{
+    const rc=i===0?'rank-1':i===1?'rank-2':i===2?'rank-3':'rank-other';
+    const ec=Math.abs(e.relError)<2?'err-low':Math.abs(e.relError)<5?'err-med':'err-high';
+    const bw=Math.round((e.exactCount/maxE)*70);
+    const sign=e.absError>=0?'+':'';
+    return `<tr>
+      <td><span class="rank-badge ${rc}">${i+1}</span></td>
+      <td><span class="hashtag-tag">${e.tag}</span></td>
+      <td class="count-exact">${e.exactCount.toLocaleString()}<span class="mini-bar" style="width:${bw}px;background:var(--accent3)"></span></td>
+      <td class="count-approx">${e.approxCount.toLocaleString()}<span class="mini-bar" style="width:${bw}px;background:var(--accent2)"></span></td>
+      <td class="${ec}" style="font-size:.73rem">${sign}${e.absError} (${sign}${e.relError.toFixed(2)}%)</td>
+    </tr>`;
+  }).join('');
+  document.getElementById('topKArea').innerHTML=`
+    <table class="top-table"><thead><tr>
+      <th>#</th><th>Hashtag</th>
+      <th style="color:var(--accent3)">Exact (HashMap)</th>
+      <th style="color:var(--accent2)">CMS Approx</th>
+      <th>Error (abs / rel)</th>
+    </tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+// ── Error Chart ──
+function renderErrorChart() {
+  if(!checkpoints.length) return;
+  const W=680,H=250,P={t:16,r:16,b:46,l:58};
+  const cw=W-P.l-P.r, ch=H-P.t-P.b;
+  const xs=checkpoints.map(c=>c.rowsProcessed);
+  const acts=checkpoints.map(c=>c.avgRelError);
+  const theos=checkpoints.map(c=>{
+    const top1=c.exactTop[0]?.exactCount||1;
+    return parseFloat(((c.theoreticalError/top1)*100).toFixed(4));
+  });
+  const maxX=Math.max(...xs)||1;
+  const maxY=Math.max(...acts,...theos,0.1)*1.25;
+  const xS=v=>P.l+(v/maxX)*cw, yS=v=>P.t+ch-(v/maxY)*ch;
+
+  const pAct=checkpoints.map((c,i)=>`${xS(c.rowsProcessed)},${yS(acts[i])}`).join(' ');
+  const pTh =checkpoints.map((c,i)=>`${xS(c.rowsProcessed)},${yS(theos[i])}`).join(' ');
+  const area=`M${checkpoints.map((c,i)=>`${xS(c.rowsProcessed)},${yS(acts[i])}`).join('L')}L${xS(maxX)},${yS(0)}L${xS(xs[0])},${yS(0)}Z`;
+
+  const xTicks=xs.map(v=>`
+    <line x1="${xS(v)}" y1="${P.t}" x2="${xS(v)}" y2="${P.t+ch}" stroke="rgba(255,255,255,.04)" stroke-width="1"/>
+    <text x="${xS(v)}" y="${P.t+ch+16}" text-anchor="middle" fill="#7d8590" font-size="10">${(v/1000).toFixed(0)}k</text>`).join('');
+  const yTicks=[0,.2,.4,.6,.8,1].map(f=>{const v=maxY*f;return`
+    <line x1="${P.l}" y1="${yS(v)}" x2="${P.l+cw}" y2="${yS(v)}" stroke="rgba(255,255,255,.04)" stroke-width="1"/>
+    <text x="${P.l-6}" y="${yS(v)+4}" text-anchor="end" fill="#7d8590" font-size="10">${v.toFixed(2)}%</text>`;}).join('');
+
+  const dots=checkpoints.map((c,i)=>`<circle cx="${xS(c.rowsProcessed)}" cy="${yS(acts[i])}" r="4" fill="var(--accent3)" opacity=".9">
+    <title>${c.rowsProcessed.toLocaleString()} rows: ${acts[i].toFixed(4)}%</title></circle>`).join('');
+  const dotsT=checkpoints.map((c,i)=>`<circle cx="${xS(c.rowsProcessed)}" cy="${yS(theos[i])}" r="3" fill="var(--accent4)" opacity=".6">
+    <title>Theoretical: ${theos[i].toFixed(4)}%</title></circle>`).join('');
+
+  document.getElementById('errorChartArea').innerHTML=`
+    <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto">
+      <defs><linearGradient id="ga" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="var(--accent3)" stop-opacity=".25"/>
+        <stop offset="100%" stop-color="var(--accent3)" stop-opacity="0"/>
+      </linearGradient></defs>
+      ${yTicks}${xTicks}
+      <path d="${area}" fill="url(#ga)"/>
+      <polyline points="${pTh}" fill="none" stroke="var(--accent4)" stroke-width="1.5" stroke-dasharray="5,4" opacity=".65"/>
+      <polyline points="${pAct}" fill="none" stroke="var(--accent3)" stroke-width="2.5"/>
+      ${dots}${dotsT}
+      <line x1="${P.l}" y1="${P.t}" x2="${P.l}" y2="${P.t+ch}" stroke="#21262d" stroke-width="1.5"/>
+      <line x1="${P.l}" y1="${P.t+ch}" x2="${P.l+cw}" y2="${P.t+ch}" stroke="#21262d" stroke-width="1.5"/>
+      <rect x="${P.l+cw-198}" y="${P.t+6}" width="9" height="3" fill="var(--accent3)" rx="1"/>
+      <text x="${P.l+cw-185}" y="${P.t+12}" fill="var(--accent3)" font-size="11">Actual avg error</text>
+      <line x1="${P.l+cw-198}" y1="${P.t+22}" x2="${P.l+cw-189}" y2="${P.t+22}" stroke="var(--accent4)" stroke-width="1.5" stroke-dasharray="4,3"/>
+      <text x="${P.l+cw-185}" y="${P.t+26}" fill="var(--accent4)" font-size="11">Theoretical bound ε·N/top1</text>
+      <text transform="rotate(-90)" x="${-P.t-ch/2}" y="14" text-anchor="middle" fill="#7d8590" font-size="11">Error %</text>
+      <text x="${P.l+cw/2}" y="${H-4}" text-anchor="middle" fill="#7d8590" font-size="11">Rows scanned</text>
+    </svg>`;
+}
+
+// ── Checkpoint Table ──
+function renderCheckpointTable() {
+  const rows=checkpoints.map(cp=>{
+    const ec=cp.avgRelError<2?'err-low':cp.avgRelError<5?'err-med':'err-high';
+    return `<tr>
+      <td style="font-family:var(--mono);color:var(--accent)">${cp.rowsProcessed.toLocaleString()}</td>
+      <td style="font-family:var(--mono);color:var(--accent3)">${cp.hashtagsTotal.toLocaleString()}</td>
+      <td style="font-family:var(--mono)">${cp.uniqueHashtags.toLocaleString()}</td>
+      <td style="font-family:var(--mono);color:var(--accent3)">${cp.cmsMemoryKB} KB</td>
+      <td style="font-family:var(--mono);color:var(--accent2)">${cp.exactMemoryKB} KB</td>
+      <td style="font-family:var(--mono)">${cp.theoreticalError.toLocaleString()}</td>
+      <td class="${ec}" style="font-family:var(--mono)">${cp.avgRelError.toFixed(3)}%</td>
+    </tr>`;
+  }).join('');
+  document.getElementById('checkpointArea').innerHTML=`
+    <table class="top-table"><thead><tr>
+      <th>Rows</th><th style="color:var(--accent3)">Hashtag Occ.</th><th>Unique</th>
+      <th style="color:var(--accent3)">CMS Mem</th><th style="color:var(--accent2)">Exact Mem</th>
+      <th>Theor.Bound</th><th>Avg Err%</th>
+    </tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+// ── Memory Chart ──
+function renderMemoryChart() {
+  if(!checkpoints.length) return;
+  const W=680,H=160,P={t:10,r:16,b:42,l:68};
+  const cw=W-P.l-P.r, ch=H-P.t-P.b;
+  const maxE=Math.max(...checkpoints.map(c=>c.exactMemoryKB));
+  const cmsKB=checkpoints[0].cmsMemoryKB;
+  const maxY=Math.max(maxE,cmsKB)*1.2;
+  const xs=checkpoints.map(c=>c.rowsProcessed);
+  const maxX=Math.max(...xs)||1;
+  const xS=v=>P.l+(v/maxX)*cw, yS=v=>P.t+ch-(v/maxY)*ch;
+
+  const barsE=checkpoints.map(c=>{const x=xS(c.rowsProcessed)-11;const bh=(c.exactMemoryKB/maxY)*ch;
+    return `<rect x="${x}" y="${yS(c.exactMemoryKB)}" width="9" height="${bh}" fill="var(--accent2)" opacity=".8" rx="2">
+    <title>${c.rowsProcessed.toLocaleString()} rows: Exact=${c.exactMemoryKB}KB</title></rect>`;}).join('');
+  const barsC=checkpoints.map(c=>{const x=xS(c.rowsProcessed)+2;const bh=(c.cmsMemoryKB/maxY)*ch;
+    return `<rect x="${x}" y="${yS(c.cmsMemoryKB)}" width="9" height="${bh}" fill="var(--accent3)" opacity=".8" rx="2"/>`;}).join('');
+
+  const cmsLine=`M${P.l},${yS(cmsKB)} L${P.l+cw},${yS(cmsKB)}`;
+  const xL=xs.map(v=>`<text x="${xS(v)}" y="${P.t+ch+15}" text-anchor="middle" fill="#7d8590" font-size="10">${(v/1000).toFixed(0)}k</text>`).join('');
+  const yT=[0,.33,.67,1].map(f=>{const v=maxY*f;return`
+    <text x="${P.l-6}" y="${yS(v)+4}" text-anchor="end" fill="#7d8590" font-size="10">${v.toFixed(0)}KB</text>
+    <line x1="${P.l}" y1="${yS(v)}" x2="${P.l+cw}" y2="${yS(v)}" stroke="rgba(255,255,255,.04)" stroke-width="1"/>`;}).join('');
+
+  document.getElementById('memoryChartArea').innerHTML=`
+    <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto">
+      ${yT}${barsE}${barsC}
+      <path d="${cmsLine}" stroke="var(--accent3)" stroke-width="1.5" stroke-dasharray="5,3" fill="none" opacity=".5"/>
+      ${xL}
+      <line x1="${P.l}" y1="${P.t}" x2="${P.l}" y2="${P.t+ch}" stroke="#21262d" stroke-width="1.5"/>
+      <line x1="${P.l}" y1="${P.t+ch}" x2="${P.l+cw}" y2="${P.t+ch}" stroke="#21262d" stroke-width="1.5"/>
+      <rect x="${W-210}" y="${P.t+5}" width="9" height="9" fill="var(--accent2)" opacity=".8" rx="2"/>
+      <text x="${W-197}" y="${P.t+13}" fill="var(--accent2)" font-size="11">Exact HashMap (grows linearly)</text>
+      <rect x="${W-210}" y="${P.t+22}" width="9" height="9" fill="var(--accent3)" opacity=".8" rx="2"/>
+      <text x="${W-197}" y="${P.t+30}" fill="var(--accent3)" font-size="11">Count-Min Sketch (constant!)</text>
+    </svg>`;
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+{
+  "name": "hashtag-trends-cms",
+  "version": "1.0.0",
+  "description": "Top-K Heavy Hitters with Count-Min Sketch — Twitter Hashtag Stream Analysis",
+  "main": "src/server.js",
+  "scripts": {
+    "generate": "node data/generate.js",
+    "start": "node src/server.js"
+  }
+}
